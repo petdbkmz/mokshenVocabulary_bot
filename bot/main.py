@@ -4,7 +4,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQu
 from config import BOT_TOKEN
 from database.init_db import init_db
 from bot.handlers import *
-from bot.reminders import send_reminders
+from bot.reminders import send_reminders, send_word_of_day
 
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -33,6 +33,7 @@ async def main():
     application.add_handler(CommandHandler("remove_editor", remove_editor_command))
     application.add_handler(CommandHandler("check_support", check_support_command))
     application.add_handler(CommandHandler("backup_info", backup_info_command))
+    application.add_handler(CommandHandler("word_of_day", word_of_day_command))
     
     # Регистрируем обработчики сообщений
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input))
@@ -50,6 +51,17 @@ async def main():
             name="daily_reminders"
         )
         logger.info(f"⏰ Напоминания настроены на {REMINDER_HOUR:02d}:{REMINDER_MINUTE:02d}")
+
+    from config import DAILY_WORD_HOUR, DAILY_WORD_MINUTE
+    if job_queue:
+        job_queue.run_daily(
+            send_word_of_day,
+            time=datetime.time(hour=DAILY_WORD_HOUR, minute=DAILY_WORD_MINUTE),
+            name="daily_word_of_day"
+        )
+        logger.info(f"🌟 Слово дня настроено на {DAILY_WORD_HOUR:02d}:{DAILY_WORD_MINUTE:02d}")
+    else:
+        logger.warning("⚠️ JobQueue недоступен — слово дня отключено!")
     
     # === НОВЫЙ СПОСОБ ЗАПУСКА (для версии 21.x) ===
     logger.info("✅ Бот запущен!")

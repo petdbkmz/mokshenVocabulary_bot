@@ -91,17 +91,36 @@ async def mark_reminder_sent(user_id: int):
     await db.commit()
 
 async def get_users_for_reminder(days: int = 1):
-    """Получить пользователей для напоминания"""
-    cutoff_date = datetime.now() - timedelta(days=days)
+    """
+    Получить пользователей для напоминания:
+    - last_activity < (сейчас - days) И
+    - ещё ни разу не получал напоминание с момента последней активности (reminder_sent = 0) И
+    - не было прогресса (last_shown) за последние days дней.
+    
+    Использует UTC naive-время (совместимо с CURRENT_TIMESTAMP в SQLite).
+    """
+    from datetime import datetime, timedelta, timezone
+    
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0) - timedelta(days=days)
+    cutoff_str = cutoff.strftime('%Y-%m-%d %H:%M:%S')
+    
     db = await get_db()
     async with db.execute('''
         SELECT user_id, first_name, last_name, username 
         FROM users 
         WHERE last_activity < ? 
-        AND user_id NOT IN (
-            SELECT user_id FROM user_progress 
-            WHERE last_shown > ?
-            GROUP BY user_id
-        )
-    ''', (cutoff_date, cutoff_date)) as cursor:
+          AND reminder_sent = 0
+          AND user_id NOT IN (
+              SELECT user_id FROM user_progress 
+              WHERE last_shown > ?
+              GROUP BY user_id
+          )
+    ''', (cutoff_str, cutoff_str)) as cursor:
         return await cursor.fetchall()
+
+async def get_all_user_ids() -> List[int]:
+    """Получить user_id всех пользователей (для рассылки «Слова дня»)"""
+    db = await get_db()
+    async with db.execute('SELECT user_id FROM users') as cursor:
+        rows = await cursor.fetchall()
+        return [row[0] for row in rows]

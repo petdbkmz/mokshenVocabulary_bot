@@ -1,6 +1,6 @@
 from telegram import Update
 from telegram.ext import ContextTypes
-from database.users import is_editor
+from database.users import is_editor, update_activity, reset_reminder_flag
 from config import ADMIN_ID
 
 from .study import handle_answer
@@ -19,12 +19,22 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     text = update.message.text.strip()
     
+    # Любая текстовая активность — обновляем last_activity и сбрасываем напоминание
+    await update_activity(user_id)
+    await reset_reminder_flag(user_id)
+    
     # ===== ОБРАБОТКА /cancel =====
     if text.lower() == '/cancel':
         context.user_data.clear()
         await update.message.reply_text("❌ Операция отменена.\nЧтобы перезапустить бота, отправь /start")
         return
     
+    # ===== СЛОВО ДНЯ =====
+    if context.user_data.get('awaiting_word_of_day'):
+        from .word_of_day import handle_word_of_day_answer
+        await handle_word_of_day_answer(update, context)
+        return
+      
     # ===== ПРИОРИТЕТНЫЕ ОБРАБОТЧИКИ =====
     
     # Поддержка - сообщение от пользователя
@@ -81,6 +91,9 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.user_data.get('awaiting_dict_search'):
         await dictionary_search(update, context)
         return
+    
+    # ===== ОТВЕТ НА КАРТОЧКУ (обычное изучение) =====
+    await handle_answer(update, context)
     
     # ===== ОТВЕТ НА КАРТОЧКУ =====
     await handle_answer(update, context)

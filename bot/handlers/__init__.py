@@ -36,6 +36,9 @@ from .support import (
 from .thanks import show_thanks, edit_thanks_start
 from .button_callback import button_callback
 from .text_handler import handle_text_input, handle_document
+from .word_of_day import (
+    word_of_day_command, wod_hint, wod_reveal, handle_word_of_day_answer,
+)
 
 __all__ = [
     # start
@@ -72,4 +75,6 @@ __all__ = [
     'button_callback',
     # text_handler
     'handle_text_input', 'handle_document',
+    # word of day
+    'word_of_day_command', 'wod_hint', 'wod_reveal', 'handle_word_of_day_answer',
 ]

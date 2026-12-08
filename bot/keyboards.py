@@ -380,8 +380,9 @@ def get_users_pagination_keyboard(page: int, total_pages: int):
 # КЛАВИАТУРА ДЛЯ СПИСКА КАРТОЧЕК (АДМИН)
 # ============================================
 
-def get_admin_cards_pagination_keyboard(cards: list, page: int, limit: int, show_back: bool = True):
-    """Клавиатура для списка карточек в админ-панели"""
+def get_admin_cards_pagination_keyboard(cards: list, page: int, limit: int,
+                                        total: int = None, show_back: bool = True):
+    """Клавиатура для списка карточек в админ-панели (с корректной пагинацией)"""
     keyboard = []
     for card in cards:
         keyboard.append([
@@ -394,7 +395,9 @@ def get_admin_cards_pagination_keyboard(cards: list, page: int, limit: int, show
     nav_buttons = []
     if page > 0:
         nav_buttons.append(InlineKeyboardButton("◀️ Назад", callback_data=f"admin_list_{page-1}"))
-    if len(cards) == limit:
+    
+    has_next = (len(cards) == limit) if total is None else (page * limit + len(cards) < total)
+    if has_next:
         nav_buttons.append(InlineKeyboardButton("Вперед ▶️", callback_data=f"admin_list_{page+1}"))
 
     if nav_buttons:

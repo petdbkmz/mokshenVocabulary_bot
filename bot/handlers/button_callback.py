@@ -252,6 +252,17 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         from .support import handle_admin_reply
         await handle_admin_reply(update, context)
         return
+
+    # === СЛОВО ДНЯ ===
+    if data.startswith("wod_hint_"):
+        from .word_of_day import wod_hint
+        await wod_hint(update, context)
+        return
+    
+    if data.startswith("wod_reveal_"):
+        from .word_of_day import wod_reveal
+        await wod_reveal(update, context)
+        return
     
     # === НЕИЗВЕСТНАЯ КОМАНДА ===
     logger.warning(f"❌ Неизвестный callback: {data}")

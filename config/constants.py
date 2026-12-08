@@ -64,3 +64,8 @@ THANKS_BUTTON_DAYS = 30
 
 # Размер экспресс-режима
 EXPRESS_MODE_SIZE = 10
+
+# Заголовок и подписи для «Слова дня»
+WORD_OF_DAY_TITLE = "🌟 <b>СЛОВО ДНЯ</b>"
+WORD_OF_DAY_BUTTON_HINT = "💡 Подсказка"
+WORD_OF_DAY_BUTTON_REVEAL = "👁 Узнать ответ"

@@ -955,6 +955,80 @@ async def format_table_message(data: dict) -> str:
     
     return message
 
+# ============================================
+# СЛОВО ДНЯ
+# ============================================
+
+async def get_word_of_day_for_date(day_seed: int) -> Optional[Dict]:
+    """
+    Получить «слово дня» — детерминированно по seed (обычно YYYYMMDD).
+    Только мокшанское слово (language_from='mdf'), кроме OBSCENUS_TYPE.
+    """
+    from config import OBSCENUS_TYPE
+    db = await get_db()
+    async with db.execute('''
+        SELECT * FROM cards
+        WHERE language_from = 'mdf' AND card_type != ?
+        ORDER BY card_id ASC
+    ''', (OBSCENUS_TYPE,)) as cursor:
+        rows = await cursor.fetchall()
+    
+    if not rows:
+        return None
+    
+    columns = ['card_id', 'word', 'translation', 'language_from', 
+              'language_to', 'image_url', 'card_type', 'wrong_hints', 
+              'topics', 'alternative_translations', 'first_letter', 
+              'created_by', 'created_at', 'updated_at']
+    idx = day_seed % len(rows)
+    row = rows[idx]
+    card_dict = dict(zip(columns, row))
+    
+    if card_dict['wrong_hints']:
+        try:
+            card_dict['wrong_hints'] = json.loads(card_dict['wrong_hints'])
+        except Exception:
+            card_dict['wrong_hints'] = []
+    else:
+        card_dict['wrong_hints'] = []
+    card_dict['topics'] = card_dict['topics'].split(',') if card_dict['topics'] else []
+    card_dict['alternative_translations'] = (card_dict['alternative_translations'].split(',')
+                                              if card_dict['alternative_translations'] else [])
+    return card_dict
+
+
+async def get_random_word_of_day() -> Optional[Dict]:
+    """Случайное мокшанское слово для ручного вызова /word_of_day"""
+    from config import OBSCENUS_TYPE
+    db = await get_db()
+    async with db.execute('''
+        SELECT * FROM cards
+        WHERE language_from = 'mdf' AND card_type != ?
+        ORDER BY RANDOM()
+        LIMIT 1
+    ''', (OBSCENUS_TYPE,)) as cursor:
+        row = await cursor.fetchone()
+    
+    if not row:
+        return None
+    
+    columns = ['card_id', 'word', 'translation', 'language_from', 
+              'language_to', 'image_url', 'card_type', 'wrong_hints', 
+              'topics', 'alternative_translations', 'first_letter', 
+              'created_by', 'created_at', 'updated_at']
+    card_dict = dict(zip(columns, row))
+    if card_dict['wrong_hints']:
+        try:
+            card_dict['wrong_hints'] = json.loads(card_dict['wrong_hints'])
+        except Exception:
+            card_dict['wrong_hints'] = []
+    else:
+        card_dict['wrong_hints'] = []
+    card_dict['topics'] = card_dict['topics'].split(',') if card_dict['topics'] else []
+    card_dict['alternative_translations'] = (card_dict['alternative_translations'].split(',')
+                                              if card_dict['alternative_translations'] else [])
+    return card_dict
+
 async def get_total_words_count() -> int:
     """Получить общее количество слов в базе (уникальных карточек)"""
     db = await get_db()

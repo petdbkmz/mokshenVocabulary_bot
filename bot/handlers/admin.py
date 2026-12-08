@@ -214,7 +214,6 @@ async def users_page_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 @editor_required
 async def list_cards(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
-    """Показать список карточек с пагинацией"""
     query = update.callback_query
     if query:
         await query.answer()
@@ -222,7 +221,9 @@ async def list_cards(update: Update, context: ContextTypes.DEFAULT_TYPE, page: i
     limit = 5
     offset = page * limit
     
+    from database.cards import get_all_cards, get_total_words_count
     cards = await get_all_cards(limit, offset)
+    total = await get_total_words_count()
     
     if not cards:
         if query:
@@ -241,20 +242,13 @@ async def list_cards(update: Update, context: ContextTypes.DEFAULT_TYPE, page: i
         if card.get('topics'):
             message += f"   📚 Тематики: {escape(', '.join(card['topics']))}\n"
     
-    reply_markup = get_admin_cards_pagination_keyboard(cards, page, limit)
+    from bot.keyboards import get_admin_cards_pagination_keyboard
+    reply_markup = get_admin_cards_pagination_keyboard(cards, page, limit, total=total)
     
     if query:
-        await query.edit_message_text(
-            message,
-            reply_markup=reply_markup,
-            parse_mode='HTML'
-        )
+        await query.edit_message_text(message, reply_markup=reply_markup, parse_mode='HTML')
     else:
-        await update.message.reply_text(
-            message,
-            reply_markup=reply_markup,
-            parse_mode='HTML'
-        )
+        await update.message.reply_text(message, reply_markup=reply_markup, parse_mode='HTML')
 
 @editor_required
 async def handle_add_word(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -795,23 +789,25 @@ async def tables_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(error_msg)
 
 async def view_table_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Обработка нажатия на кнопку с названием таблицы"""
     query = update.callback_query
     await query.answer()
     
     user_id = query.from_user.id
-    
     if user_id != ADMIN_ID:
         await query.edit_message_text("❌ У вас нет прав для выполнения этой команды.")
         return
     
     parts = query.data.split('_')
-    if len(parts) >= 4:
-        page = int(parts[-1])
-        table_name = '_'.join(parts[2:-1])
-    else:
-        table_name = parts[2]
-        page = int(parts[3]) if len(parts) > 3 else 0
+    try:
+        if len(parts) >= 4:
+            page = int(parts[-1])
+            table_name = '_'.join(parts[2:-1])
+        else:
+            table_name = parts[2]
+            page = int(parts[3]) if len(parts) > 3 else 0
+    except (ValueError, IndexError):
+        await query.edit_message_text("❌ Некорректный callback таблицы")
+        return
     
     data = await get_table_data(table_name, page=page, per_page=20)
     
@@ -825,13 +821,11 @@ async def view_table_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     
     keyboard = []
     nav_buttons = []
-    
     if page > 0:
         nav_buttons.append(InlineKeyboardButton("◀️", callback_data=f"view_table_{table_name}_{page-1}"))
     nav_buttons.append(InlineKeyboardButton(f"{page+1}/{total_pages}", callback_data="noop"))
     if page < total_pages - 1:
         nav_buttons.append(InlineKeyboardButton("▶️", callback_data=f"view_table_{table_name}_{page+1}"))
-    
     if nav_buttons:
         keyboard.append(nav_buttons)
     
@@ -840,12 +834,7 @@ async def view_table_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     keyboard.append([InlineKeyboardButton("🏠 В главное меню", callback_data="back_to_menu")])
     
     reply_markup = InlineKeyboardMarkup(keyboard)
-    
-    await query.edit_message_text(
-        message,
-        reply_markup=reply_markup,
-        parse_mode='HTML'
-    )
+    await query.edit_message_text(message, reply_markup=reply_markup, parse_mode='HTML')
 
 async def refresh_table_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Обновить содержимое таблицы"""
