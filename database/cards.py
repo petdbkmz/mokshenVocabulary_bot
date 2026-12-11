@@ -959,29 +959,84 @@ async def format_table_message(data: dict) -> str:
 # СЛОВО ДНЯ
 # ============================================
 
+def _build_interleaved_order(n: int) -> list:
+    """
+    Детерминированная перестановка индексов:
+    [0, n-1, n//2, 1, n-2, n//2+1, 2, n-3, n//2+2, ...]
+    
+    Нужна, чтобы соседние дни не давали похожие карточки
+    (в БД они сгруппированы по типу/тематике).
+    """
+    order = []
+    seen = set()
+    left = 0
+    right = n - 1
+    mid = n // 2
+    while len(order) < n:
+        before = len(order)
+        for i in (left, right, mid):
+            if 0 <= i < n and i not in seen:
+                seen.add(i)
+                order.append(i)
+        if len(order) == before:
+            # Fallback: добираем оставшиеся по порядку
+            for i in range(n):
+                if i not in seen:
+                    seen.add(i)
+                    order.append(i)
+            break
+        left += 1
+        right -= 1
+        mid += 1
+    return order
+
+
 async def get_word_of_day_for_date(day_seed: int) -> Optional[Dict]:
     """
-    Получить «слово дня» — детерминированно по seed (обычно YYYYMMDD).
-    Только мокшанское слово (language_from='mdf'), кроме OBSCENUS_TYPE.
+    Получить «слово дня» — детерминированно по seed (YYYYMMDD).
+    Только мокшанские слова (language_from='mdf'), кроме типов из
+    WORD_OF_DAY_EXCLUDED_TYPES. Выбор не по порядку — использует
+    interleaved порядок, чтобы соседние дни не были похожи.
     """
-    from config import OBSCENUS_TYPE
+    from config import WORD_OF_DAY_EXCLUDED_TYPES
+    from datetime import date
+    
     db = await get_db()
-    async with db.execute('''
+    
+    placeholders = ','.join('?' * len(WORD_OF_DAY_EXCLUDED_TYPES))
+    query = f'''
         SELECT * FROM cards
-        WHERE language_from = 'mdf' AND card_type != ?
+        WHERE language_from = 'mdf' AND card_type NOT IN ({placeholders})
         ORDER BY card_id ASC
-    ''', (OBSCENUS_TYPE,)) as cursor:
+    '''
+    
+    async with db.execute(query, WORD_OF_DAY_EXCLUDED_TYPES) as cursor:
         rows = await cursor.fetchall()
     
     if not rows:
         return None
     
+    n = len(rows)
+    order = _build_interleaved_order(n)
+    
+    # Непрерывный счётчик дней (от 2020-01-01), чтобы mod n
+    # шёл строго +1 каждый день
+    year = day_seed // 10000
+    month = (day_seed // 100) % 100
+    day = day_seed % 100
+    try:
+        today = date(year, month, day)
+        day_counter = (today - date(2020, 1, 1)).days
+    except Exception:
+        day_counter = day_seed
+    
+    idx = day_counter % n
+    row = rows[order[idx]]
+    
     columns = ['card_id', 'word', 'translation', 'language_from', 
               'language_to', 'image_url', 'card_type', 'wrong_hints', 
               'topics', 'alternative_translations', 'first_letter', 
               'created_by', 'created_at', 'updated_at']
-    idx = day_seed % len(rows)
-    row = rows[idx]
     card_dict = dict(zip(columns, row))
     
     if card_dict['wrong_hints']:
@@ -992,8 +1047,10 @@ async def get_word_of_day_for_date(day_seed: int) -> Optional[Dict]:
     else:
         card_dict['wrong_hints'] = []
     card_dict['topics'] = card_dict['topics'].split(',') if card_dict['topics'] else []
-    card_dict['alternative_translations'] = (card_dict['alternative_translations'].split(',')
-                                              if card_dict['alternative_translations'] else [])
+    card_dict['alternative_translations'] = (
+        card_dict['alternative_translations'].split(',')
+        if card_dict['alternative_translations'] else []
+    )
     return card_dict
 
 

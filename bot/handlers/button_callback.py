@@ -263,6 +263,11 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         from .word_of_day import wod_reveal
         await wod_reveal(update, context)
         return
+
+    if data.startswith("wod_choice_"):
+        from .word_of_day import wod_choice_callback
+        await wod_choice_callback(update, context)
+        return
     
     # === НЕИЗВЕСТНАЯ КОМАНДА ===
     logger.warning(f"❌ Неизвестный callback: {data}")

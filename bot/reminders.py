@@ -75,8 +75,9 @@ async def send_reminders(context: ContextTypes.DEFAULT_TYPE):
 
 
 async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
-    """Ежедневная рассылка «Слова дня» всем пользователям"""
+    """Ежедневная рассылка «Шинь вал» (Слова дня) всем пользователям"""
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    from config import WORD_OF_DAY_TITLE, WORD_OF_DAY_TITLE_LONG, WORD_OF_DAY_LONG_TYPES
     
     try:
         user_ids = await get_all_user_ids()
@@ -92,9 +93,13 @@ async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
             logger.warning("Слово дня: в базе нет подходящих мокшанских слов")
             return
         
+        title = (WORD_OF_DAY_TITLE_LONG
+                 if card['card_type'] in WORD_OF_DAY_LONG_TYPES
+                 else WORD_OF_DAY_TITLE)
+        
         text = (
-            f"{WORD_OF_DAY_TITLE}\n\n"
-            f"Переведите слово на русский:\n<b>{html.escape(card['word'])}</b>?"
+            f"{title}\n\n"
+            f"Переведите на русский:\n<b>{html.escape(card['word'])}</b>"
         )
         
         keyboard = [

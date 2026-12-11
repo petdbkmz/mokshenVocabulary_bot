@@ -65,7 +65,23 @@ THANKS_BUTTON_DAYS = 30
 # Размер экспресс-режима
 EXPRESS_MODE_SIZE = 10
 
-# Заголовок и подписи для «Слова дня»
-WORD_OF_DAY_TITLE = "🌟 <b>СЛОВО ДНЯ</b>"
+# Заголовок и подписи для «Слова дня» (по-мокшански: ШИНЬ ВАЛ)
+WORD_OF_DAY_TITLE = "🌟 <b>ШИНЬ ВАЛ</b>"
+# Для идиом и фраз — «ШИНЬ ВАЛЗЮМА»
+WORD_OF_DAY_TITLE_LONG = "🌟 <b>ШИНЬ ВАЛЗЮМА</b>"
+WORD_OF_DAY_LONG_TYPES = ('idiom', 'phrase')
+
 WORD_OF_DAY_BUTTON_HINT = "💡 Подсказка"
 WORD_OF_DAY_BUTTON_REVEAL = "👁 Узнать ответ"
+
+# Типы карточек, которые НЕ попадают в «Слово дня»
+WORD_OF_DAY_EXCLUDED_TYPES = (
+    'predicative',
+    'onomatopoeia',
+    'name',
+    'particle',
+    'postposition',
+    'interjection',
+    'conjuction',
+    'obscenus',
+)
