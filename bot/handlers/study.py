@@ -242,29 +242,58 @@ async def prepare_card_data(card_tuple) -> dict:
 
 async def show_topic_selection(update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 0):
     """Показать выбор тематики (с пагинацией)"""
-    reply_markup = await get_topics_keyboard(page)
-
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    logger.info(f"show_topic_selection: page={page}")
+    
+    try:
+        reply_markup = await get_topics_keyboard(page)
+    except Exception as e:
+        logger.error(f"show_topic_selection: get_topics_keyboard failed: {e}", exc_info=True)
+        if update.callback_query:
+            await update.callback_query.answer("Ошибка загрузки тематик", show_alert=True)
+        return
+    
     from database.cards import get_all_topics_with_counts
-    topics_with_counts = await get_all_topics_with_counts()
-    total = len(topics_with_counts)
-
+    try:
+        topics_with_counts = await get_all_topics_with_counts()
+        total = len(topics_with_counts)
+    except Exception as e:
+        logger.error(f"show_topic_selection: get_all_topics_with_counts failed: {e}", exc_info=True)
+        return
+    
     message = f"📚 <b>Выбери тематику для изучения</b>\n\n"
     message += f"📝 Всего тематик: {total}"
-
+    if page > 0:
+        message += f" (стр. {page + 1})"
+    
     if update.callback_query:
-        await delete_previous(update)
-        await update.callback_query.message.reply_text(
-            message,
-            reply_markup=reply_markup,
-            parse_mode='HTML'
-        )
+        # Пытаемся отредактировать текущее сообщение (безопасно, без удаления)
+        try:
+            await update.callback_query.edit_message_text(
+                message, reply_markup=reply_markup, parse_mode='HTML'
+            )
+            logger.info(f"show_topic_selection: edit OK, page={page}")
+            return
+        except Exception as e:
+            logger.warning(f"show_topic_selection: edit failed ({e}), fallback to send")
+        
+        # Fallback: отправить новое сообщение (не reply_text!)
+        try:
+            await context.bot.send_message(
+                chat_id=update.callback_query.message.chat_id,
+                text=message,
+                reply_markup=reply_markup,
+                parse_mode='HTML'
+            )
+            logger.info(f"show_topic_selection: send OK, page={page}")
+        except Exception as e:
+            logger.error(f"show_topic_selection: send failed: {e}", exc_info=True)
     else:
         await update.message.reply_text(
-            message,
-            reply_markup=reply_markup,
-            parse_mode='HTML'
+            message, reply_markup=reply_markup, parse_mode='HTML'
         )
-
 
 async def show_topic_completed(update: Update, context: ContextTypes.DEFAULT_TYPE, topic: str):
     """Сообщение о завершении тематики"""

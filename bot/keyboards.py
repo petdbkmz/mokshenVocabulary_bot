@@ -74,6 +74,8 @@ def get_study_without_hint_keyboard(card_id: int):
 
 async def get_topics_keyboard(page: int = 0, per_page: int = 10):
     """Клавиатура для выбора тематики с пагинацией"""
+    import logging
+    logger = logging.getLogger(__name__)
     from database.cards import get_all_topics_with_counts, get_total_words_count
     
     topics_with_counts = await get_all_topics_with_counts()
@@ -85,28 +87,40 @@ async def get_topics_keyboard(page: int = 0, per_page: int = 10):
     start = page * per_page
     end = start + per_page
     current_topics = topics_with_counts[start:end]
-
+    
     keyboard = [
         [InlineKeyboardButton("⚡ Экспресс-режим (10 случайных слов)", callback_data="express_mode")],
         [InlineKeyboardButton(f"📚 Изучать все слова (Всего: {total_words_display})", callback_data="topic_Все слова")]
     ]
-
+    
+    skipped = 0
     for topic, count in current_topics:
         display_count = count // 2
-        keyboard.append([InlineKeyboardButton(f"📖 {topic} (Слов: {display_count})", callback_data=f"topic_{topic}")])
-
+        cb = f"topic_{topic}"
+        # Защита: Telegram отклоняет кнопки с callback_data > 64 байт
+        if len(cb.encode('utf-8')) > 64:
+            logger.warning(
+                f"Тематика '{topic}' пропущена: callback_data {len(cb.encode('utf-8'))} байт > 64"
+            )
+            skipped += 1
+            continue
+        keyboard.append([InlineKeyboardButton(f"📖 {topic} (Слов: {display_count})", callback_data=cb)])
+    
+    if skipped:
+        logger.warning(f"Пропущено тематик из-за длины callback_data: {skipped}")
+    
     nav_buttons = []
     total_pages = (total + per_page - 1) // per_page if total > 0 else 1
-
+    
     if page > 0:
         nav_buttons.append(InlineKeyboardButton("◀️ Назад", callback_data=f"topics_page_{page-1}"))
     nav_buttons.append(InlineKeyboardButton(f"📄 {page+1}/{total_pages}", callback_data="noop"))
     if page < total_pages - 1:
         nav_buttons.append(InlineKeyboardButton("Вперед ▶️", callback_data=f"topics_page_{page+1}"))
-
+    
     if nav_buttons:
         keyboard.append(nav_buttons)
-
+    
     keyboard.append([InlineKeyboardButton("🏠 Вернуться в главное меню", callback_data="back_to_menu")])
     
     return InlineKeyboardMarkup(keyboard)
