@@ -124,3 +124,36 @@ async def get_all_user_ids() -> List[int]:
     async with db.execute('SELECT user_id FROM users') as cursor:
         rows = await cursor.fetchall()
         return [row[0] for row in rows]
+
+# ============================================
+# СОСТОЯНИЕ «СЛОВО ДНЯ» (ШИНЬ ВАЛ)
+# ============================================
+
+async def set_user_wod_card(user_id: int, card_id: int):
+    """Запомнить, какое слово дня ждёт ответа от пользователя"""
+    db = await get_db()
+    await db.execute(
+        'UPDATE users SET wod_card_id = ? WHERE user_id = ?',
+        (card_id, user_id)
+    )
+    await db.commit()
+
+
+async def get_user_wod_card_id(user_id: int) -> Optional[int]:
+    """Получить card_id слова дня, ожидающего ответа (или None)"""
+    db = await get_db()
+    async with db.execute(
+        'SELECT wod_card_id FROM users WHERE user_id = ?', (user_id,)
+    ) as cursor:
+        row = await cursor.fetchone()
+        return row[0] if row and row[0] else None
+
+
+async def clear_user_wod_card(user_id: int):
+    """Сбросить ожидание ответа на слово дня"""
+    db = await get_db()
+    await db.execute(
+        'UPDATE users SET wod_card_id = NULL WHERE user_id = ?',
+        (user_id,)
+    )
+    await db.commit()

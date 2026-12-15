@@ -3,10 +3,13 @@ from datetime import datetime, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from database.cards import (
-    get_word_of_day_for_date, get_random_word_of_day,
+    get_word_of_day_for_date, get_card_by_id,
     get_hints_for_card, get_multiple_choice_hints,
 )
-from database.users import update_activity, reset_reminder_flag
+from database.users import (
+    update_activity, reset_reminder_flag,
+    set_user_wod_card, get_user_wod_card_id, clear_user_wod_card,
+)
 from bot.utils import delete_previous, is_no_hint_type
 from config import (
     WORD_OF_DAY_TITLE, WORD_OF_DAY_TITLE_LONG, WORD_OF_DAY_LONG_TYPES,
@@ -27,7 +30,6 @@ def _build_word_of_day_message(card: dict) -> str:
 
 
 def _build_reveal_message(card: dict) -> str:
-    """Сообщение как из словаря: слово, перевод, тип, тематики"""
     from config import CARD_TYPES
     card_type_display = CARD_TYPES.get(card['card_type'], card['card_type'])
     lang_label = "мокш." if card['language_from'] == 'mdf' else "рус."
@@ -82,8 +84,19 @@ async def _send_reveal(context, chat_id: int, card: dict):
     )
 
 
+def _parse_card_id(data: str, prefix: str):
+    """Достать card_id из callback_data вида '{prefix}{card_id}' или '{prefix}{card_id}_...'"""
+    if not data.startswith(prefix):
+        return None
+    rest = data[len(prefix):]
+    try:
+        return int(rest.split('_')[0])
+    except (ValueError, IndexError):
+        return None
+
+
 async def word_of_day_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Ручной вызов «Слова дня» — то же, что в рассылке, но для одного пользователя"""
+    """Ручной вызов «Шинь вал» — для одного пользователя"""
     user_id = update.effective_user.id
     await update_activity(user_id)
     await reset_reminder_flag(user_id)
@@ -93,11 +106,12 @@ async def word_of_day_command(update: Update, context: ContextTypes.DEFAULT_TYPE
     card = await get_word_of_day_for_date(seed)
     
     if not card:
-        await update.message.reply_text("📭 В базе пока нет подходящих мокшанских слов для «Слова дня».")
+        await update.message.reply_text(
+            "📭 В базе пока нет подходящих мокшанских слов для «Шинь вал»."
+        )
         return
     
-    context.user_data['wod_card'] = card
-    context.user_data['awaiting_word_of_day'] = True
+    await set_user_wod_card(user_id, card['card_id'])
     
     await update.message.reply_text(
         _build_word_of_day_message(card),
@@ -107,19 +121,23 @@ async def word_of_day_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def wod_hint(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Подсказка: картинка (если есть) или 4 варианта ответа (как в обучении)"""
+    """Подсказка: картинка (если есть) или 4 варианта (как в обучении)"""
     query = update.callback_query
     await query.answer()
     
-    card = context.user_data.get('wod_card')
+    card_id = _parse_card_id(query.data, "wod_hint_")
+    if not card_id:
+        await query.edit_message_text("❌ Слово дня не найдено. Попробуйте /word_of_day")
+        return
+    
+    card = await get_card_by_id(card_id)
     if not card:
         await query.edit_message_text("❌ Слово дня не найдено. Попробуйте /word_of_day")
         return
     
-    card_id = card['card_id']
     chat_id = query.message.chat_id
     
-    # 1. Если есть картинка — показываем отдельным сообщением
+    # 1. Картинка, если есть
     if card.get('image_url'):
         text = _build_word_of_day_message(card)
         try:
@@ -132,15 +150,13 @@ async def wod_hint(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
         except Exception:
-            pass  # fallback — покажем варианты
+            pass
     
-    # 2. Варианты ответа
+    # 2. Четыре варианта
     correct = card['translation']
     if is_no_hint_type(card['card_type']):
-        # Идиомы/фразы: из wrong_hints + правильный
         hints = await get_multiple_choice_hints(card_id, correct)
     else:
-        # Обычные: как в режиме обучения
         hints = await get_hints_for_card(
             card_id, correct, card['card_type'], card['language_to']
         )
@@ -164,18 +180,24 @@ async def wod_hint(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def wod_reveal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Показать ответ (без ответа пользователя)"""
+    """Показать ответ (кнопка «Узнать ответ»)"""
     query = update.callback_query
     await query.answer()
     
-    card = context.user_data.get('wod_card')
+    card_id = _parse_card_id(query.data, "wod_reveal_")
+    if not card_id:
+        await query.edit_message_text("❌ Слово дня не найдено.")
+        return
+    
+    card = await get_card_by_id(card_id)
     if not card:
         await query.edit_message_text("❌ Слово дня не найдено.")
         return
     
-    context.user_data['awaiting_word_of_day'] = False
-    chat_id = query.message.chat_id
+    user_id = query.from_user.id
+    await clear_user_wod_card(user_id)
     
+    chat_id = query.message.chat_id
     try:
         await query.delete_message()
     except Exception:
@@ -189,21 +211,26 @@ async def wod_choice_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     query = update.callback_query
     await query.answer()
     
-    parts = query.data.split('_')
     # wod_choice_{card_id}_{correct|wrong}
+    parts = query.data.split('_')
     if len(parts) < 4:
         return
-    card_id = int(parts[2])
+    
+    try:
+        card_id = int(parts[2])
+    except ValueError:
+        return
     result = parts[3]
     
-    card = context.user_data.get('wod_card')
-    if not card or card['card_id'] != card_id:
+    card = await get_card_by_id(card_id)
+    if not card:
         await query.edit_message_text("❌ Слово дня не найдено. Попробуйте /word_of_day")
         return
     
-    context.user_data['awaiting_word_of_day'] = False
-    chat_id = query.message.chat_id
+    user_id = query.from_user.id
+    await clear_user_wod_card(user_id)
     
+    chat_id = query.message.chat_id
     try:
         await query.delete_message()
     except Exception:
@@ -222,24 +249,29 @@ async def wod_choice_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def handle_word_of_day_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Обработка текстового ответа на «Слово дня» (не влияет на статистику)"""
+    """Обработка текстового ответа на «Шинь вал» (не влияет на статистику)"""
     user_id = update.effective_user.id
     user_answer = update.message.text.strip().lower()
     
     await update_activity(user_id)
     await reset_reminder_flag(user_id)
     
-    card = context.user_data.get('wod_card')
-    if not card:
-        context.user_data['awaiting_word_of_day'] = False
+    card_id = await get_user_wod_card_id(user_id)
+    if not card_id:
         await update.message.reply_text("Сначала начните с /word_of_day")
+        return
+    
+    card = await get_card_by_id(card_id)
+    if not card:
+        await clear_user_wod_card(user_id)
+        await update.message.reply_text("❌ Слово дня не найдено. Попробуйте /word_of_day")
         return
     
     correct = card['translation'].lower()
     alt = [t.lower().strip() for t in card.get('alternative_translations', [])]
     is_correct = (user_answer == correct) or (user_answer in alt)
     
-    context.user_data['awaiting_word_of_day'] = False
+    await clear_user_wod_card(user_id)
     
     if is_correct:
         await update.message.reply_text("✅ Правильно! 🎉", parse_mode='HTML')

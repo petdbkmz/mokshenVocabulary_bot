@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from telegram.ext import ContextTypes
 from telegram.error import Forbidden, RetryAfter
 from database.users import (
-    get_users_for_reminder, mark_reminder_sent, get_all_user_ids,
+    get_users_for_reminder, mark_reminder_sent, get_all_user_ids, set_user_wod_card,
 )
 from database.cards import get_word_of_day_for_date
 from config import (
@@ -75,7 +75,7 @@ async def send_reminders(context: ContextTypes.DEFAULT_TYPE):
 
 
 async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
-    """Ежедневная рассылка «Шинь вал» (Слова дня) всем пользователям"""
+    """Ежедневная рассылка «Шинь вал» всем пользователям"""
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     from config import WORD_OF_DAY_TITLE, WORD_OF_DAY_TITLE_LONG, WORD_OF_DAY_LONG_TYPES
     
@@ -112,6 +112,8 @@ async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
         sent = 0
         blocked = 0
         failed = 0
+        successful_uids = []
+        
         for uid in user_ids:
             try:
                 await context.bot.send_message(
@@ -120,6 +122,7 @@ async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
                     reply_markup=reply_markup,
                     parse_mode='HTML'
                 )
+                successful_uids.append(uid)
                 sent += 1
                 await asyncio.sleep(0.05)
             except Forbidden:
@@ -129,6 +132,20 @@ async def send_word_of_day(context: ContextTypes.DEFAULT_TYPE):
             except Exception as e:
                 failed += 1
                 logger.error(f"Слово дня: ошибка для {uid}: {e}")
+        
+        # Сохраняем состояние «ждём ответ» в БД, чтобы текстовый ответ работал
+        if successful_uids:
+            from database.db import get_db
+            db = await get_db()
+            chunk_size = 500
+            for i in range(0, len(successful_uids), chunk_size):
+                chunk = successful_uids[i:i + chunk_size]
+                placeholders = ','.join('?' * len(chunk))
+                await db.execute(
+                    f'UPDATE users SET wod_card_id = ? WHERE user_id IN ({placeholders})',
+                    [card['card_id']] + chunk
+                )
+            await db.commit()
         
         logger.info(
             f"Слово дня: card_id={card['card_id']}, отправлено={sent}, "

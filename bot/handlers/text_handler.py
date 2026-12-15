@@ -1,6 +1,8 @@
 from telegram import Update
 from telegram.ext import ContextTypes
-from database.users import is_editor, update_activity, reset_reminder_flag
+from database.users import (
+    is_editor, update_activity, reset_reminder_flag, get_user_wod_card_id,
+)
 from config import ADMIN_ID
 
 from .study import handle_answer
@@ -27,12 +29,6 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if text.lower() == '/cancel':
         context.user_data.clear()
         await update.message.reply_text("❌ Операция отменена.\nЧтобы перезапустить бота, отправь /start")
-        return
-    
-    # ===== СЛОВО ДНЯ =====
-    if context.user_data.get('awaiting_word_of_day'):
-        from .word_of_day import handle_word_of_day_answer
-        await handle_word_of_day_answer(update, context)
         return
       
     # ===== ПРИОРИТЕТНЫЕ ОБРАБОТЧИКИ =====
@@ -93,10 +89,19 @@ async def handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     
     # ===== ОТВЕТ НА КАРТОЧКУ (обычное изучение) =====
-    await handle_answer(update, context)
+    if 'current_card' in context.user_data:
+        await handle_answer(update, context)
+        return
     
-    # ===== ОТВЕТ НА КАРТОЧКУ =====
-    await handle_answer(update, context)
+    # ===== ОТВЕТ НА «ШИНЬ ВАЛ» (слово дня) =====
+    wod_card_id = await get_user_wod_card_id(user_id)
+    if wod_card_id:
+        from .word_of_day import handle_word_of_day_answer
+        await handle_word_of_day_answer(update, context)
+        return
+    
+    # ===== FALLBACK =====
+    await update.message.reply_text("Сначала начни изучение командой /study")
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Обработка загруженного Excel файла"""

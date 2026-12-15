@@ -1,6 +1,6 @@
 from telegram import Update
 from telegram.ext import ContextTypes
-from database.users import update_activity, reset_reminder_flag
+from database.users import update_activity, reset_reminder_flag, clear_user_wod_card
 from bot.keyboards import get_main_menu_keyboard
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -18,12 +18,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     await reset_reminder_flag(user_id)
     await update_activity(user_id)
+    await clear_user_wod_card(user_id)  # сброс ожидания «Шинь вал»
     
-    # Полный сброс состояния (включая express-mode, если был активен)
     context.user_data.clear()
     
     reply_markup = await get_main_menu_keyboard(user_id)
-    
     text = f"👋 Привет, {user.first_name}!\n\nЯ помогу тебе учить слова мокшанского языка.\nВыбери действие на кнопках ниже:"
     
     if update.callback_query:

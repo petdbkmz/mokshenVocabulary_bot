@@ -16,7 +16,8 @@ async def init_db():
             is_editor BOOLEAN DEFAULT FALSE,
             last_activity TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            reminder_sent BOOLEAN DEFAULT FALSE
+            reminder_sent BOOLEAN DEFAULT FALSE,
+            wod_card_id INTEGER DEFAULT NULL
         )
     ''')
     
@@ -119,6 +120,11 @@ async def migrate_db():
     
     try:
         await db.execute("ALTER TABLE users ADD COLUMN reminder_sent BOOLEAN DEFAULT FALSE")
+    except aiosqlite.OperationalError:
+        pass
+
+    try:
+        await db.execute("ALTER TABLE users ADD COLUMN wod_card_id INTEGER DEFAULT NULL")
     except aiosqlite.OperationalError:
         pass
     
